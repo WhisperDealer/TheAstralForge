@@ -1,13 +1,13 @@
 // Home page: the forge. Loaded as a module by theme/layouts/home.liquid, after site.js.
 //
-// 1. createForge(): draws the anvil, the hammer and the struck medallion with WebGL2, no library.
-//    Anvil and hammer come from scripts/make-forge-models.py (.bin + WebP textures, next to this file).
-//    The medallion is a brass disc made here, with the list's emblem (an SVG) raised on its top face.
-//    It renders only when something changes (a strike, a resize): nothing runs while idle.
-//    At rest the hammer is out of frame, the anvil is dark, small and sunk, and the medallion stands up level
-//    with the section title; a strike brings the anvil back, lays the medallion on it, swings once, and raises
-//    the new one. On The Forge section the site medallion is a large faded seal behind the centred copy, with
-//    no anvil: leaving it, the seal shrinks down onto the anvil; coming back, it grows out of it.
+// 1. createForge(): draws the hammer and the struck emblem with WebGL2, no library.
+//    The hammer comes from scripts/make-forge-models.py (.bin + WebP textures, next to this file; anvil.bin is
+//    no longer loaded since Nov 27 2026). The emblem is a brass disc made here with the section's emblem (an SVG)
+//    raised on its top face, drawn without the disc: only the raised emblem shows.
+//    It renders only when something changes (a strike, the cooling after it, a resize): nothing runs while idle.
+//    The emblem stands large at the centre of the screen, behind the copy and above the background. A strike:
+//    the hammer comes in, hits the emblem's face, and at the impact it becomes the next section's emblem. The
+//    Forge section's is the dark seal; a list's starts hot, then rusted brass, then cools to a faint white.
 // 2. The page: one screen of scroll per section. Each section is struck in: the hammer comes down,
 //    the background opens as a honeycomb from the impact, the title decodes (site.js scramble), the line
 //    under it types out and the numbers count up. Without WebGL the list's emblem shows instead of the
@@ -56,7 +56,7 @@ async function createForge(canvas, base, emblems) {
   const FS = `#version 300 es
   precision highp float;
   in vec3 vW; in vec3 vN; in vec2 vT; in vec4 vK; in vec3 vL;
-  uniform sampler2D uCol, uNor, uMR, uEmb; uniform vec3 uEye, uHeatP; uniform float uHeat, uKind, uHot, uLit, uFront, uAlpha, uGhost, uDim;
+  uniform sampler2D uCol, uNor, uMR, uEmb; uniform vec3 uEye, uHeatP; uniform float uHeat, uKind, uHot, uLit, uFront, uAlpha, uGhost, uDim, uWear, uFade;
   out vec4 o;
   vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
   // 3D value noise on the medallion's own coordinates (vL), so the wear stays put as it moves; no seam on the rim
@@ -98,8 +98,10 @@ async function createForge(canvas, base, emblems) {
       // Rust gathers in the sunk field and on the rim, worst towards the edge; the raised emblem is rubbed bright.
       vec3 p = vec3(vL.x, vL.y * .23, vL.z);
       float edge = mix(1., smoothstep(.6, 1., length(vL.xz)), top);
-      float rust = smoothstep(.6, .8, fbm(p * 3.5 + 4.) + .2 * edge - .3 * raised) * (1. - .75 * raised);
-      float pit = smoothstep(.64, .86, .55 * vnoise(p * 46.) + .45 * vnoise(p.zxy * 29. + 5.)) * (1. - raised);   // pitting
+      // uWear (the lists' emblems, shown without their disc): the rust reaches the raised emblem too
+      float wr = raised * (1. - .8 * uWear);
+      float rust = smoothstep(.6, .8, fbm(p * 3.5 + 4.) + .2 * edge - .3 * wr + .1 * uWear) * (1. - .75 * wr);
+      float pit = smoothstep(.64, .86, .55 * vnoise(p * 46.) + .45 * vnoise(p.zxy * 29. + 5.)) * (1. - wr);   // pitting
       float crust = vnoise(p * 70. + 3.);                                          // grainy rust scale
       float grain = fbm(p * 18.);                                                   // hammer marks, tarnish, scratches
       // bump: two offset samples of a coarser noise, added to the emblem's bevel (top) or the rim's normal
@@ -108,8 +110,8 @@ async function createForge(canvas, base, emblems) {
       float bump = .45 + .9 * rust * (.6 + crust) + .5 * pit;
       if (top > .5) N = normalize(vec3(-hx * 14. - bx * bump - pit * (grain - .5) * 1.5, 1., -hz * 14. - bz * bump));
       else N = normalize(N + vec3(bx, (grain - .5) * .8, bz) * bump * .9);
-      alb = mix(vec3(.2, .12, .04), vec3(1., .74, .34), raised + (1. - top) * .45);   // dark sunk field, polished raised emblem
-      alb *= mix(.5, 1.12, grain) * (1. - .6 * pit) * mix(1., .55, smoothstep(.45, .7, fbm(p * 5. + 31.)) * (1. - raised));   // tarnish
+      alb = mix(vec3(.2, .12, .04), mix(vec3(1., .74, .34), vec3(.72, .5, .22), uWear), raised + (1. - top) * .45);   // dark sunk field, polished raised emblem (old brass on a list emblem)
+      alb *= mix(.5, 1.12, grain) * (1. - .6 * pit) * mix(1., .55, smoothstep(.45, .7, fbm(p * 5. + 31.)) * (1. - wr));   // tarnish
       vec3 rustCol = mix(vec3(.035, .014, .006), vec3(.15, .055, .018), fbm(p * 11. + 9.)) * mix(.55, 1.35, crust);
       alb = mix(alb, rustCol, rust);
       rough = mix(.7, .16, raised) + .18 * (grain - .5) * (1. - raised) + .1 * grain * raised;
@@ -121,8 +123,8 @@ async function createForge(canvas, base, emblems) {
     }
     rough = clamp(rough, .2, 1.);
     vec3 V = normalize(uEye - vW);
-    // uLit: the anvil and the hammer are lit by the strike, then sink back to a dark shape with a brass edge.
-    // The medallion always keeps its light, plus a soft front light (uFront) while it stands up facing the viewer.
+    // uLit: how lit the hammer is (always 1 now that it only shows during a strike).
+    // The emblem always keeps its light, plus a soft front light (uFront) as it faces the viewer.
     float k = uKind < 1.5 ? uLit : 1., rim = uKind < 1.5 ? max(uLit, .28) : 1.;
     vec3 c = vec3(0.);
     c += light(N, V, normalize(vec3(-1., .55, .55)), vec3(4.2, 2.1, .9) * k, alb, rough, metal);
@@ -140,7 +142,11 @@ async function createForge(canvas, base, emblems) {
     c += emit;
     c = c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14);
     float a = uAlpha * ga;
-    o = vec4(pow(clamp(c, 0., 1.), vec3(1. / 2.2)) * mix(1., uDim, uGhost) * a, a);   // premultiplied
+    vec3 col = pow(clamp(c, 0., 1.), vec3(1. / 2.2)) * mix(1., uDim, uGhost);
+    // uFade: a list's emblem cools from rusted brass to a faint white emblem, like the plain SVG
+    if (uKind > 1.5) { col = mix(col, vec3(.93, .91, .87) * mix(.8, 1., texture(uEmb, vT).g), uFade); a *= mix(1., .22, uFade); }
+    if (a < .004) discard;                            // clear parts must not hide the hammer in the depth buffer
+    o = vec4(col * a, a);   // premultiplied
   }`;
   // Start-up never blocks the page for long: shaders compile in the background where the browser can
   // (KHR_parallel_shader_compile), and every step below gives the main thread back before the next one.
@@ -174,7 +180,7 @@ async function createForge(canvas, base, emblems) {
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
   gl.bindVertexArray(null);
   let sparks = [];
-  const U = {}; for (const n of ['uM', 'uVP', 'uC', 'uH', 'uCol', 'uNor', 'uMR', 'uEmb', 'uEye', 'uHeatP', 'uHeat', 'uKind', 'uHot', 'uLit', 'uFront', 'uAlpha', 'uGhost', 'uDim']) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ['uM', 'uVP', 'uC', 'uH', 'uCol', 'uNor', 'uMR', 'uEmb', 'uEye', 'uHeatP', 'uHeat', 'uKind', 'uHot', 'uLit', 'uFront', 'uAlpha', 'uGhost', 'uDim', 'uWear', 'uFade']) U[n] = gl.getUniformLocation(prog, n);
 
   // ---------- loading ----------
   const texParams = () => {
@@ -249,35 +255,50 @@ async function createForge(canvas, base, emblems) {
     })());
   }
   let ready = false, cur = 0;
-  const anvil = await model('anvil'); await pause();
   const hammer = await model('hammer'); await pause();
   const coin = disc();
 
   // ---------- scene ----------
-  const anvilM = M.mul(M.t(0, -anvil.lo[1], 0), M.ry(Math.PI / 2));        // horn toward world +X, feet on y = 0
-  const FACE_Y = anvil.hi[1] - anvil.lo[1] - .012, PIECE_X = -.2, COIN_R = .13, COIN_H = .03;
-  // The medallion. rise 0: lying on the anvil face. rise 1: lifted above the anvil, larger, turned to face the
-  // viewer (the section's emblem while it is read). The emblem is upright in the texture; the Y turn keeps it
-  // upright from the camera, the X tilt stands it up.
+  // The emblem stands at the centre of the screen facing the viewer, shown without its disc (uGhost): the site's
+  // as the dark seal of The Forge section, a list's as rusted brass that cools to a faint white emblem (uFade).
+  // A strike: the hammer comes in, hits the emblem's face once and leaves; at the impact the emblem changes.
+  const COIN_R = .13, COIN_H = .03;
   const TILT = Math.acos(.62 / Math.hypot(-.28, .62, 1));
-  // where the medallion stands at rest: set by the page (level with the title) through setRest()
-  let restPos = [PIECE_X, FACE_Y + .44, .1], restScale = 1.5, restCoin = 1, restAnvil = .28;
+  const coinRot = M.mul(M.ry(-.27), M.rx(TILT));     // the disc's top face turned to the camera, the emblem upright
+  // where the emblem stands: set by the page (the box of the stand-in .forge__mark) through setRest()
+  let restPos = [0, .55, .1], restScale = 5, restCoin = 1;
   const mix = (a, b, t) => a + (b - a) * t;
-  const coinM = () => {
-    const sc = mix(1, restScale, rise);
-    return M.mul(M.t(mix(PIECE_X, restPos[0], rise), mix(FACE_Y + COIN_H / 2, restPos[1], rise), mix(0, restPos[2], rise)), M.mul(M.ry(-.27), M.mul(M.rx(TILT * rise),
-      M.mul([COIN_R * sc,0,0,0, 0,COIN_H * sc,0,0, 0,0,COIN_R * sc,0, 0,0,0,1], M.t(0, -.5, 0)))));
-  };
-  const HS = .62, headX = -.4 * HS, endX = .5 * HS, headHalf = hammer.hi[1] * HS;
-  const hammerLocal = M.mul(M.s(HS), M.ry(-Math.PI / 2));
-  const RAISED = -0.6, YAW = 0.42;
-  const L = endX - headX, oy = FACE_Y + COIN_H + headHalf + .002;        // at angle 0 the head rests on the medallion
-  const pivot = [PIECE_X + L * Math.cos(YAW), oy, -L * Math.sin(YAW)];
-  // at rest the hammer is lifted out of the frame (out = 1); it only comes in to strike
-  const REST_LIT = .1, SINK = .42, REST_ALPHA = .28, REST_SCALE = .8;
-  let angle = RAISED, out = 1, rise = 1, lit = REST_LIT, front = 1, heat = 0, hot = 0, view = { asp: 1, shiftX: 0, shiftY: 0, fit: 1 };
-  const hammerM = () => M.mul(M.t(.35 * out, 1.1 * out, -.2 * out), M.mul(M.t(...pivot), M.mul(M.ry(YAW), M.mul(M.rz(angle - .5 * out), M.mul(M.t(-endX, 0, 0), hammerLocal)))));
+  const coinM = () => M.mul(M.t(...restPos), M.mul(coinRot,
+    M.mul([COIN_R * restScale,0,0,0, 0,COIN_H * restScale,0,0, 0,0,COIN_R * restScale,0, 0,0,0,1], M.t(0, -.5, 0))));
   const target = [0, .55, 0], dir = (() => { const d = [-.28, .62, 1], l = Math.hypot(...d); return d.map((v) => v / l); })(), FY = .52;
+  const v3 = {
+    add: (a, b) => a.map((v, i) => v + b[i]), k: (a, s) => a.map((v) => v * s),
+    nrm: (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); },
+    cr: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  };
+  // camera basis: right, up, and toward the viewer
+  const camR = v3.nrm(v3.cr([0, 1, 0], dir)), camU = v3.cr(dir, camR);
+  const faceN = M.apply(coinRot, [0, 1, 0]).slice(0, 3);
+  // The hammer's own frame (as modelled: handle along +X from the head, striking face toward -Y, swing about Z).
+  // The handle runs to the lower right of the emblem, the head comes at it from the viewer's side and a little
+  // from above, so the swing reads from the front.
+  const TH = .62, BETA = .5;
+  const hX = v3.add(v3.k(camR, Math.cos(TH)), v3.k(camU, -Math.sin(TH)));
+  const hY = v3.nrm(v3.add(v3.k(dir, Math.cos(BETA)), v3.k(v3.add(v3.k(camR, Math.sin(TH)), v3.k(camU, Math.cos(TH))), Math.sin(BETA))));
+  const hZ = v3.cr(hX, hY);
+  const hB = [...hX, 0, ...hY, 0, ...hZ, 0, 0, 0, 0, 1];
+  const RAISED = -0.75;
+  let hs = .9;                                       // hammer scale, from the emblem's size (setRest)
+  let angle = RAISED, out = 1, lit = 1, heat = 0, hot = 0, fade = 1, view = { asp: 1, shiftX: 0, shiftY: 0, fit: 1 };
+  // the centre of the emblem's face, where the hammer lands
+  const hitP = () => v3.add(restPos, v3.k(faceN, COIN_H * restScale / 2));
+  const hammerM = () => {
+    const headX = -.4 * hs, endX = .5 * hs, L = endX - headX, headHalf = hammer.hi[1] * hs;
+    // at angle 0 the face rests on the emblem; tilted by BETA, so its near edge is the one that touches
+    const head = v3.add(hitP(), v3.k(hY, headHalf + hammer.hi[0] * hs * Math.sin(BETA)));
+    const pivot = v3.add(v3.add(head, v3.k(hX, L)), v3.k(v3.add(v3.add(v3.k(hX, 1.1), v3.k(camU, .35)), v3.k(hY, .3)), 1.5 * hs * out));
+    return M.mul(M.t(...pivot), M.mul(hB, M.mul(M.rz(angle - .5 * out), M.mul(M.t(-endX, 0, 0), M.mul(M.s(hs), M.ry(-Math.PI / 2))))));
+  };
   let eye = [0, 0, 0];
   function viewProj() {
     const t = Math.tan(FY / 2), dist = Math.max(3.3, .95 / (t * view.asp)) * view.fit;
@@ -292,39 +313,41 @@ async function createForge(canvas, base, emblems) {
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
     gl.useProgram(prog);
     gl.uniformMatrix4fv(U.uVP, false, viewProj()); gl.uniform3fv(U.uEye, eye);
-    gl.uniform3fv(U.uHeatP, [PIECE_X, FACE_Y + .07, .1]); gl.uniform1f(U.uHeat, heat); gl.uniform1f(U.uHot, hot);
-    gl.uniform1f(U.uLit, lit); gl.uniform1f(U.uFront, front);
-    // at rest the anvil sinks a little and turns half transparent under the standing medallion;
-    // the strike brings it back up, solid and lit (p follows the light)
-    const p = (lit - REST_LIT) / (1 - REST_LIT);
-    const parts = [[anvil, M.mul(M.t(.12 * (1 - p), -SINK * (1 - p), 0), M.mul(M.s(mix(REST_SCALE, 1, p)), anvilM)), mix(restAnvil, 1, p)], [coin, coinM(), 1]];
-    if (out < .999) parts.splice(1, 0, [hammer, hammerM(), 1]);
+    gl.uniform3fv(U.uHeatP, v3.add(hitP(), v3.k(faceN, .1 * hs))); gl.uniform1f(U.uHeat, heat); gl.uniform1f(U.uHot, hot);
+    gl.uniform1f(U.uLit, lit); gl.uniform1f(U.uFront, 1);
+    const seal = restCoin < 1;                       // The Forge's seal keeps its own look: no rust on the emblem, no fade
+    const parts = [[coin, coinM()]];
+    if (out < .999) parts.unshift([hammer, hammerM()]);   // the hammer first: it is in front, the emblem's clear parts are discarded
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    for (const [m, mat, alpha] of parts) {
-      if (alpha < .005) continue;                     // an invisible part must not hide others in the depth buffer
-      gl.uniform1f(U.uAlpha, alpha); gl.uniform1f(U.uGhost, m === coin && restCoin < 1 ? rise : 0); gl.uniform1f(U.uDim, restCoin);
+    for (const [m, mat] of parts) {
+      const isCoin = m === coin;
+      gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uGhost, isCoin ? 1 : 0); gl.uniform1f(U.uDim, restCoin);
+      gl.uniform1f(U.uWear, isCoin && !seal ? 1 : 0); gl.uniform1f(U.uFade, isCoin && !seal ? fade : 0);
       gl.uniformMatrix4fv(U.uM, false, mat); gl.uniform3fv(U.uC, m.c); gl.uniform3fv(U.uH, m.h); gl.uniform1f(U.uKind, m.kind);
       [[m.col, 'uCol'], [m.nor, 'uNor'], [m.mr, 'uMR'], [embTex[cur], 'uEmb']].forEach(([t, n], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || null); gl.uniform1i(U[n], i); });
       gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.I, m.it, 0);
     }
     if (sparks.length) drawSparks();
   }
+  // sparks scale with the hammer (they were tuned for a hammer of scale .62)
+  let sk = 1, gravity = 6.5;
   function burst() {
-    // from the rim of the medallion, where the hammer face meets it: out and up, a few straight up
-    sparks = [];
+    // from the edge of the hammer face, out across the emblem and toward the viewer, falling under gravity
+    sparks = []; sk = hs / .62; gravity = 6.5 * sk;
+    const c = hitP();
     for (let i = 0; i < SPARKS; i++) {
-      const a = Math.random() * Math.PI * 2, sp = .7 + Math.random() * 1.9, up = .5 + Math.random() * 2.1;
-      const r = COIN_R * (.75 + Math.random() * .3);
-      sparks.push({ p: [PIECE_X + Math.cos(a) * r, FACE_Y + COIN_H + .01, Math.sin(a) * r],
-        v: [Math.cos(a) * sp, up, Math.sin(a) * sp], age: 0, life: .35 + Math.random() * .6, size: .022 + Math.random() * .026, h: [] });
+      const a = Math.random() * Math.PI * 2, sp = (.7 + Math.random() * 1.9) * sk, fwd = (.3 + Math.random() * 1.4) * sk, up = (.3 + Math.random() * 1.2) * sk;
+      const r = .1 * hs * (.75 + Math.random() * .4);
+      const o = v3.add(v3.k(camR, Math.cos(a)), v3.k(camU, Math.sin(a)));
+      sparks.push({ p: v3.add(c, v3.k(o, r)), v: v3.add(v3.add(v3.k(o, sp), v3.k(dir, fwd)), [0, up, 0]),
+        age: 0, life: .35 + Math.random() * .6, size: (.022 + Math.random() * .026) * Math.sqrt(sk), h: [] });
     }
   }
   function stepSparks(dt) {
     for (const k of sparks) {
       k.h.unshift(k.p.slice()); if (k.h.length > TRAIL - 1) k.h.length = TRAIL - 1;
-      k.v[1] -= 6.5 * dt; k.v[0] *= 1 - dt * 1.2; k.v[2] *= 1 - dt * 1.2;
+      k.v[1] -= gravity * dt; k.v[0] *= 1 - dt * 1.2; k.v[2] *= 1 - dt * 1.2;
       for (let j = 0; j < 3; j++) k.p[j] += k.v[j] * dt;
-      if (k.p[1] < FACE_Y - .02 && Math.abs(k.p[0] - PIECE_X) < .35 && Math.abs(k.p[2]) < .16) { k.p[1] = FACE_Y - .02; k.v[1] *= -.3; }  // bounce off the anvil face
       k.age += dt;
     }
     sparks = sparks.filter((k) => k.age < k.life);
@@ -351,22 +374,18 @@ async function createForge(canvas, base, emblems) {
     const v = M.apply(viewProj(), p);
     return { x: (v[0] / v[3] * .5 + .5) * canvas.clientWidth, y: (1 - (v[1] / v[3] * .5 + .5)) * canvas.clientHeight };
   }
-  function points() {
-    const hit = project([PIECE_X, FACE_Y + COIN_H, 0]), up = project(restPos), g = project([0, 0, 0]), l = project([anvil.lo[2], 0, 0]), r = project([anvil.hi[2], 0, 0]);
-    return { x: hit.x, y: hit.y, ux: up.x, uy: up.y, ground: g.y, groundL: l.x, groundR: r.x };
-  }
+  function points() { return project(hitP()); }
 
   // ---------- one strike ----------
-  // 0-.30  the old medallion comes down onto the anvil, the hammer comes in raised, the anvil lights up
-  // .30-.40 one swing down; IMPACT: the new emblem, heat, the page swaps (onImpact)
-  // .44-.85 the hammer goes back up and out; .55-1 the new medallion rises and stands up; the anvil goes dark
+  // 0-.30  the hammer comes in, raised;  .30-.40 one swing down; IMPACT: the new emblem, heat, the page swaps
+  // (onImpact); .44-.85 the hammer goes back up and out. A list's emblem then cools: hot, rusted brass, faint white.
   const ease = { in: (t) => t * t * t, out: (t) => 1 - (1 - t) ** 3, io: (t) => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2 };
   const seg = (t, a, b, e = 'io') => ease[e](Math.min(1, Math.max(0, (t - a) / (b - a))));
-  const IMPACT = .4, DUR = 1500;
+  const IMPACT = .4, DUR = 1500, FADE_AT = 1.7, FADE_FOR = 1.8;   // the fade, in seconds after the impact
   let anim = 0;
   function strike(next, onImpact, dur = DUR) {
     cancelAnimationFrame(anim); emblem(next);
-    const t0 = performance.now(), rise0 = rise, lit0 = lit; let hitDone = false, last = t0;
+    const t0 = performance.now(); let hitDone = false, last = t0;
     const step = (now) => {
       const dt = Math.min(.05, (now - last) / 1000); last = now;
       if (sparks.length) stepSparks(dt);
@@ -375,26 +394,25 @@ async function createForge(canvas, base, emblems) {
       angle = t < .3 ? RAISED - .12 * seg(t, .18, .3, 'out')
         : t < IMPACT ? mix(RAISED - .12, 0, seg(t, .3, IMPACT, 'in'))
         : t < .44 ? 0 : mix(0, RAISED, seg(t, .44, .7, 'out'));
-      rise = t < IMPACT ? rise0 * (1 - seg(t, 0, .3)) : seg(t, .55, 1);
-      front = rise;
-      lit = t < IMPACT ? mix(lit0, 1, seg(t, 0, .3)) : mix(1, REST_LIT, seg(t, .5, 1));
-      if (!hitDone && t >= IMPACT) { hitDone = true; cur = next; burst(); onImpact && onImpact(); }
+      if (!hitDone && t >= IMPACT) { hitDone = true; cur = next; fade = 0; burst(); onImpact && onImpact(); }
       const since = (now - t0) / 1000 - dur * IMPACT / 1000;
-      if (since > 0) { heat = Math.max(0, 1 - since / 1.6) ** 2; hot = Math.max(0, 1 - since / 2.6); }
+      if (since > 0) {
+        heat = Math.max(0, 1 - since / 1.6) ** 2; hot = Math.max(0, 1 - since / 1.2) ** 1.5;   // red-hot, then the rusted brass shows
+        fade = ease.io(Math.min(1, Math.max(0, (since - FADE_AT) / FADE_FOR)));
+      }
       draw();
-      if (t < 1 || heat > 0 || hot > 0 || sparks.length) anim = requestAnimationFrame(step);
+      if (t < 1 || heat > 0 || hot > 0 || sparks.length || (restCoin === 1 && fade < 1)) anim = requestAnimationFrame(step);
     };
     anim = requestAnimationFrame(step);
   }
-  function show(i) { cur = i; emblem(i); out = 1; rise = 1; front = 1; lit = REST_LIT; draw(); }
+  function show(i) { cancelAnimationFrame(anim); cur = i; emblem(i); out = 1; fade = 1; heat = hot = 0; sparks = []; draw(); }
   // the other emblems, one per idle moment
   (async () => { for (let i = 0; i < emblems.length; i++) { await pause(); await emblem(i); } performance.mark('forge:emblems'); })();
   ready = true; performance.mark('forge:ready');
-  // Put the standing medallion's centre under screen point (x, y) in CSS px, size px across, on the plane z = .1;
-  // o.coin: brightness of the medallion at rest (below 1: the seal of The Forge section, emblem only, darkened);
-  // o.anvil: opacity of the anvil at rest (none under the seal)
+  // Put the emblem's centre under screen point (x, y) in CSS px, size px across, on the plane z = .1;
+  // o.coin: brightness below 1 = the seal of The Forge section (darkened, no rust on the emblem, no fade)
   function setRest(x, y, size, o = {}) {
-    restCoin = o.coin ?? 1; restAnvil = o.anvil ?? REST_ALPHA;
+    restCoin = o.coin ?? 1;
     const inv = M.inv(viewProj()), w = canvas.clientWidth, h = canvas.clientHeight;
     const at = (px, py) => {
       const nx = px / w * 2 - 1, ny = 1 - py / h * 2;
@@ -405,11 +423,12 @@ async function createForge(canvas, base, emblems) {
     };
     const c = at(x, y), e = at(x + 1, y);
     restPos = c; restScale = (size / 2) * Math.hypot(e[0] - c[0], e[1] - c[1], e[2] - c[2]) / COIN_R;
+    hs = 1.5 * COIN_R * restScale;                   // the hammer is about three quarters of the emblem's width long
     draw();
   }
-  function layout(opts) { Object.assign(view, opts, { asp: canvas.clientWidth / canvas.clientHeight }); draw(); return points(); }
-  // for screenshots: the moment of impact (hammer down, medallion flat, anvil lit)
-  function pose(a, h) { angle = a ?? 0; out = 0; rise = 0; front = 0; lit = 1; heat = h ?? 0; hot = h ?? 0; draw(); }
+  function layout(opts) { Object.assign(view, opts, { asp: canvas.clientWidth / canvas.clientHeight }); draw(); }
+  // for screenshots: the moment of impact (hammer down on the emblem)
+  function pose(a, h) { angle = a ?? 0; out = 0; heat = h ?? 0; hot = h ?? 0; fade = 0; draw(); }
   return { layout, setRest, strike, show, pose, points, IMPACT, duration: DUR };
 }
 
@@ -596,23 +615,24 @@ if (root) {
     try {
       forge = await createForge(canvas, new URL('./', import.meta.url).href, marks.map((m) => m.dataset.emblem));
     } catch (err) { root.classList.add('is-flat'); return; }
-    // the standing medallion takes the place and size of the stand-in emblem (.forge__mark, positioned by the
-    // CSS for desktop and phones), so the swap from the stand-in to the 3D scene does not move it either
-    let hit = null;
+    // the 3D emblem takes the place and size of the stand-in (.forge__mark, positioned by the CSS for desktop
+    // and phones; the same box for every section), so the swap from the stand-in to the 3D scene does not move it
+    let placed = false;
     const SEAL = .32;                                 // brightness of the seal behind The Forge's copy (solid, darkened)
     const rest = () => {
-      if (!hit || !mark) return;
+      if (!placed || !mark) return;
       const r = mark.getBoundingClientRect(), p = pin.getBoundingClientRect();   // the mark is hidden, still laid out
-      forge.setRest(r.left - p.left + r.width / 2, r.top - p.top + r.height / 2, r.width, cur === 0 ? { coin: SEAL, anvil: 0 } : {});
+      forge.setRest(r.left - p.left + r.width / 2, r.top - p.top + r.height / 2, r.width, cur === 0 ? { coin: SEAL } : {});
     };
     onSlide = rest;
     const place = () => {
       const narrow = innerWidth <= 860 || innerWidth <= innerHeight;
-      // desktop: copy on the left, anvil on the right; phone: anvil centred in the upper half
-      const b = forge.layout(narrow ? { shiftX: 0, shiftY: .3, fit: .8 } : { shiftX: .46, shiftY: -.02, fit: 1.05 });
-      for (const [k, v] of Object.entries({ hx: b.x, hy: b.y, gl: b.groundL, gr: b.groundR, gy: b.ground })) pin.style.setProperty('--' + k, v + 'px');
+      // the camera looks straight at the emblem: centred on desktop, in the upper half on phones
+      forge.layout(narrow ? { shiftX: 0, shiftY: .28, fit: 1 } : { shiftX: 0, shiftY: 0, fit: 1 });
+      placed = true; rest();
+      const b = forge.points();                       // the impact: where the honeycomb opens from
+      pin.style.setProperty('--hx', b.x + 'px'); pin.style.setProperty('--hy', b.y + 'px');
       pin.style.setProperty('--fx', b.x / innerWidth * 100 + '%');
-      hit = b; rest();
     };
     forge.show(cur); place(); addEventListener('resize', place);
     root.classList.add('is-3d');
