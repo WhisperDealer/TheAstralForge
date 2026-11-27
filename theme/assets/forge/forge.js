@@ -381,7 +381,7 @@ async function createForge(canvas, base, emblems) {
   // (onImpact); .44-.85 the hammer goes back up and out. A list's emblem then cools: hot, rusted brass, faint white.
   const ease = { in: (t) => t * t * t, out: (t) => 1 - (1 - t) ** 3, io: (t) => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2 };
   const seg = (t, a, b, e = 'io') => ease[e](Math.min(1, Math.max(0, (t - a) / (b - a))));
-  const IMPACT = .4, DUR = 1500, FADE_AT = 1.7, FADE_FOR = .7;    // the fade, in seconds after the impact
+  const IMPACT = .4, DUR = 1500, FADE_AT = 1.1, FADE_FOR = .7;    // the fade, in seconds after the impact
   let anim = 0;
   // to: the next section's emblem box ({ x, y, size }) when it stands elsewhere (The Forge's seal is centred,
   // the lists' emblems on the right on desktop): the emblem glides there while the hammer comes in
