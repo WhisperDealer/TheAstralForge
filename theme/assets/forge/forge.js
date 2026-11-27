@@ -383,13 +383,17 @@ async function createForge(canvas, base, emblems) {
   const seg = (t, a, b, e = 'io') => ease[e](Math.min(1, Math.max(0, (t - a) / (b - a))));
   const IMPACT = .4, DUR = 1500, FADE_AT = 1.7, FADE_FOR = 1.8;   // the fade, in seconds after the impact
   let anim = 0;
-  function strike(next, onImpact, dur = DUR) {
+  // to: the next section's emblem box ({ x, y, size }) when it stands elsewhere (The Forge's seal is centred,
+  // the lists' emblems on the right on desktop): the emblem glides there while the hammer comes in
+  function strike(next, onImpact, to, dur = DUR) {
     cancelAnimationFrame(anim); emblem(next);
     const t0 = performance.now(); let hitDone = false, last = t0;
+    const p0 = restPos, s0 = restScale, [p1, s1] = to ? placeAt(to.x, to.y, to.size) : [p0, s0];
     const step = (now) => {
       const dt = Math.min(.05, (now - last) / 1000); last = now;
       if (sparks.length) stepSparks(dt);
       const t = Math.min(1, (now - t0) / dur);
+      if (!hitDone) { const g = seg(t, 0, .3); restPos = p0.map((v, i) => mix(v, p1[i], g)); restScale = mix(s0, s1, g); hs = 1.5 * COIN_R * restScale; }
       out = t < .5 ? 1 - seg(t, 0, .26, 'out') : seg(t, .5, .85, 'in');
       angle = t < .3 ? RAISED - .12 * seg(t, .18, .3, 'out')
         : t < IMPACT ? mix(RAISED - .12, 0, seg(t, .3, IMPACT, 'in'))
@@ -413,6 +417,11 @@ async function createForge(canvas, base, emblems) {
   // o.coin: brightness below 1 = the seal of The Forge section (darkened, no rust on the emblem, no fade)
   function setRest(x, y, size, o = {}) {
     restCoin = o.coin ?? 1;
+    [restPos, restScale] = placeAt(x, y, size); hs = 1.5 * COIN_R * restScale;   // the hammer: about 3/4 of the emblem's width
+    draw();
+  }
+  // screen box (centre x, y and size in CSS px) -> position and scale of the emblem on the plane z = .1
+  function placeAt(x, y, size) {
     const inv = M.inv(viewProj()), w = canvas.clientWidth, h = canvas.clientHeight;
     const at = (px, py) => {
       const nx = px / w * 2 - 1, ny = 1 - py / h * 2;
@@ -422,9 +431,7 @@ async function createForge(canvas, base, emblems) {
       return p0.map((v, i) => v + (p1[i] - v) * k);
     };
     const c = at(x, y), e = at(x + 1, y);
-    restPos = c; restScale = (size / 2) * Math.hypot(e[0] - c[0], e[1] - c[1], e[2] - c[2]) / COIN_R;
-    hs = 1.5 * COIN_R * restScale;                   // the hammer is about three quarters of the emblem's width long
-    draw();
+    return [c, (size / 2) * Math.hypot(e[0] - c[0], e[1] - c[1], e[2] - c[2]) / COIN_R];
   }
   function layout(opts) { Object.assign(view, opts, { asp: canvas.clientWidth / canvas.clientHeight }); draw(); }
   // for screenshots: the moment of impact (hammer down on the emblem)
@@ -567,10 +574,12 @@ if (root) {
       return;
     }
     busy = true; pin.classList.add('is-out');
+    const to = markBox(i);
+    if (to) { pin.style.setProperty('--hx', to.x + 'px'); pin.style.setProperty('--hy', to.y + 'px'); }   // the honeycomb opens from there
     forge.strike(i, () => {
       pin.classList.remove('is-out', 'is-hit'); void pin.offsetWidth; pin.classList.add('is-hit');
       showSlide(i, true); background(i, from); reveal(slides[i]); setMark(i); onSlide();
-    });
+    }, to);
     setTimeout(() => { busy = false; if (want !== cur) strike(want); }, forge.duration * .8);
   }
   function setTarget(i) {
@@ -584,6 +593,16 @@ if (root) {
 
   // without the 3D scene (no WebGL, or before it has loaded) the list's emblem stands in for it
   const mark = root.querySelector('.forge__mark');
+  // where section i's emblem stands (the CSS decides: centred for The Forge, on the right for the lists on
+  // desktop), as a box in the pin: one forced layout per strike
+  function markBox(i) {
+    if (!mark) return null;
+    const was = pin.classList.contains('is-seal');
+    pin.classList.toggle('is-seal', i === 0);
+    const r = mark.getBoundingClientRect(), p = pin.getBoundingClientRect();
+    pin.classList.toggle('is-seal', was);
+    return { x: r.left - p.left + r.width / 2, y: r.top - p.top + r.height / 2, size: r.width };
+  }
   // same picture: leave src alone, rewriting it reloads the image and Chrome logs a late largest paint (LCP)
   function setMark(i) { const u = marks[i].dataset.emblem; if (mark && mark.getAttribute('src') !== u) mark.src = u; }
 
@@ -630,9 +649,9 @@ if (root) {
       // the camera looks straight at the emblem: centred on desktop, in the upper half on phones
       forge.layout(narrow ? { shiftX: 0, shiftY: .28, fit: 1 } : { shiftX: 0, shiftY: 0, fit: 1 });
       placed = true; rest();
-      const b = forge.points();                       // the impact: where the honeycomb opens from
+      const b = forge.points(), l = markBox(1);        // the impact: where the honeycomb opens from
       pin.style.setProperty('--hx', b.x + 'px'); pin.style.setProperty('--hy', b.y + 'px');
-      pin.style.setProperty('--fx', b.x / innerWidth * 100 + '%');
+      if (l) pin.style.setProperty('--fx', l.x / innerWidth * 100 + '%');   // the lists' dimming is lightest around their emblem
     };
     forge.show(cur); place(); addEventListener('resize', place);
     root.classList.add('is-3d');
