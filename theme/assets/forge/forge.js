@@ -296,15 +296,17 @@ async function createForge(canvas, base, emblems) {
   const hB = [...hX, 0, ...hY, 0, ...hZ, 0, 0, 0, 0, 1];
   const LIFT = .55;                                  // how far back the head is drawn before the blow, in hammer lengths
   let hs = .9;                                       // hammer scale, from the emblem's size (setRest)
-  let lift = LIFT, out = 1, lit = 1, heat = 0, hot = 0, fade = 1, view = { asp: 1, shiftX: 0, shiftY: 0, fit: 1 };
+  let lift = LIFT, twist = Math.PI / 2, out = 1, lit = 1, heat = 0, hot = 0, fade = 1, view = { asp: 1, shiftX: 0, shiftY: 0, fit: 1 };
   // the centre of the emblem's face, where the hammer lands
   const hitP = () => v3.add(restPos, v3.k(faceN, COIN_H * restScale / 2));
   const hammerM = () => {
     const endX = .5 * hs, headHalf = hammer.hi[1] * hs;
     // lift 0: the face rests on the emblem; tilted by BETA, so its near edge is the one that touches
     const head = v3.add(hitP(), v3.k(hY, headHalf + hammer.hi[0] * hs * Math.sin(BETA) + lift * hs));
-    const pos = v3.add(head, v3.k(hX, (2.6 + hs) * out));      // out 1: off the right edge of the screen
-    return M.mul(M.t(...pos), M.mul(hB, M.mul(M.t(.4 * hs, 0, 0), M.mul(M.s(hs), M.ry(-Math.PI / 2)))));
+    // out 1: off the top right of the screen
+    const pos = v3.add(head, v3.add(v3.k(hX, (2.6 + hs) * out), v3.k(camU, 1.4 * hs * out)));
+    // twist: a turn about the handle, through the head. PI/2: the face points up; 0: into the emblem
+    return M.mul(M.t(...pos), M.mul(hB, M.mul(M.rx(twist), M.mul(M.t(.4 * hs, 0, 0), M.mul(M.s(hs), M.ry(-Math.PI / 2))))));
   };
   let eye = [0, 0, 0];
   function viewProj() {
@@ -384,8 +386,8 @@ async function createForge(canvas, base, emblems) {
   function points() { return project(hitP()); }
 
   // ---------- one strike ----------
-  // 0-.32  the hammer comes in from the right, drawn back;  .32-.40 one straight blow; IMPACT: the new emblem,
-  // heat, the page swaps (onImpact); .44-.85 the hammer draws back and leaves to the right. A list's emblem then cools from hot metal to a faint white.
+  // 0-.32  the hammer comes down from the top right, face up, twisting to face the emblem;  .32-.40 one straight blow; IMPACT: the new emblem,
+  // heat, the page swaps (onImpact); .44-.85 the hammer draws back, twists up and leaves to the top right. A list's emblem then cools from hot metal to a faint white.
   const ease = { in: (t) => t * t * t, out: (t) => 1 - (1 - t) ** 3, io: (t) => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2 };
   const seg = (t, a, b, e = 'io') => ease[e](Math.min(1, Math.max(0, (t - a) / (b - a))));
   const IMPACT = .4, DUR = 1500, FADE_AT = .15, FADE_FOR = 1.8;  // the fade, in seconds after the impact
@@ -401,12 +403,11 @@ async function createForge(canvas, base, emblems) {
       if (sparks.length) stepSparks(dt);
       const t = Math.min(1, (now - t0) / dur);
       if (!hitDone) { const g = seg(t, 0, .3); restPos = p0.map((v, i) => mix(v, p1[i], g)); restScale = mix(s0, s1, g); hs = 1.5 * COIN_R * restScale; }
-      // in from the right (0-.26), drawn back a little (.2-.32), driven straight in (.32-.40), held, pulled back
-      // (.44-.6), out to the right (.55-.85)
-      out = t < .5 ? 1 - seg(t, 0, .26, 'out') : seg(t, .55, .85, 'in');
-      lift = t < .32 ? LIFT + .15 * seg(t, .2, .32, 'out')
-        : t < IMPACT ? mix(LIFT + .15, 0, seg(t, .32, IMPACT, 'in'))
-        : t < .44 ? 0 : mix(0, LIFT, seg(t, .44, .6, 'out'));
+      // down from the top right with the face up (0-.3), twisting about the handle until the face meets the
+      // emblem (.08-.36), driven in (.3-.40), held, pulled back and twisted up again (.44-.7), out (.55-.85)
+      out = t < .5 ? 1 - seg(t, 0, .3, 'out') : seg(t, .55, .85, 'in');
+      twist = t < IMPACT ? Math.PI / 2 * (1 - seg(t, .08, .36)) : t < .44 ? 0 : Math.PI / 2 * seg(t, .44, .7);
+      lift = t < .3 ? LIFT : t < IMPACT ? mix(LIFT, 0, seg(t, .3, IMPACT, 'in')) : t < .44 ? 0 : mix(0, LIFT, seg(t, .44, .6, 'out'));
       if (!hitDone && t >= IMPACT) { hitDone = true; cur = next; fade = 0; burst(); onImpact && onImpact(); }
       const since = (now - t0) / 1000 - dur * IMPACT / 1000;
       if (since > 0) {
@@ -444,7 +445,7 @@ async function createForge(canvas, base, emblems) {
   }
   function layout(opts) { Object.assign(view, opts, { asp: canvas.clientWidth / canvas.clientHeight }); draw(); }
   // for screenshots: the moment of impact (hammer down on the emblem)
-  function pose(a, h) { lift = a ?? 0; out = 0; heat = h ?? 0; hot = h ?? 0; fade = 0; draw(); }
+  function pose(a, h) { lift = a ?? 0; twist = 0; out = 0; heat = h ?? 0; hot = h ?? 0; fade = 0; draw(); }
   return { layout, setRest, strike, show, pose, points, IMPACT, duration: DUR };
 }
 
