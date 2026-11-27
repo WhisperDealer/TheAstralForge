@@ -7,7 +7,7 @@
 //    It renders only when something changes (a strike, the cooling after it, a resize): nothing runs while idle.
 //    The emblem stands large at the centre of the screen, behind the copy and above the background. A strike:
 //    the hammer comes in, hits the emblem's face, and at the impact it becomes the next section's emblem. The
-//    Forge section's is the dark seal; a list's starts hot, then rusted brass, then cools to a faint white.
+//    Forge section's is the dark seal; a list's starts as hot metal and cools to a faint white.
 // 2. The page: one screen of scroll per section. Each section is struck in: the hammer comes down,
 //    the background opens as a honeycomb from the impact, the title decodes (site.js scramble), the line
 //    under it types out and the numbers count up. Without WebGL the list's emblem shows instead of the
@@ -56,7 +56,7 @@ async function createForge(canvas, base, emblems) {
   const FS = `#version 300 es
   precision highp float;
   in vec3 vW; in vec3 vN; in vec2 vT; in vec4 vK; in vec3 vL;
-  uniform sampler2D uCol, uNor, uMR, uEmb; uniform vec3 uEye, uHeatP; uniform float uHeat, uKind, uHot, uLit, uFront, uAlpha, uGhost, uDim, uWear, uFade;
+  uniform sampler2D uCol, uNor, uMR, uEmb; uniform vec3 uEye, uHeatP; uniform float uHeat, uKind, uHot, uLit, uFront, uAlpha, uGhost, uDim, uCool, uFade;
   out vec4 o;
   vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
   // 3D value noise on the medallion's own coordinates (vL), so the wear stays put as it moves; no seam on the rim
@@ -98,10 +98,8 @@ async function createForge(canvas, base, emblems) {
       // Rust gathers in the sunk field and on the rim, worst towards the edge; the raised emblem is rubbed bright.
       vec3 p = vec3(vL.x, vL.y * .23, vL.z);
       float edge = mix(1., smoothstep(.6, 1., length(vL.xz)), top);
-      // uWear (the lists' emblems, shown without their disc): the rust reaches the raised emblem too
-      float wr = raised * (1. - .8 * uWear);
-      float rust = smoothstep(.6, .8, fbm(p * 3.5 + 4.) + .2 * edge - .3 * wr + .1 * uWear) * (1. - .75 * wr);
-      float pit = smoothstep(.64, .86, .55 * vnoise(p * 46.) + .45 * vnoise(p.zxy * 29. + 5.)) * (1. - wr);   // pitting
+      float rust = smoothstep(.6, .8, fbm(p * 3.5 + 4.) + .2 * edge - .3 * raised) * (1. - .75 * raised);
+      float pit = smoothstep(.64, .86, .55 * vnoise(p * 46.) + .45 * vnoise(p.zxy * 29. + 5.)) * (1. - raised);   // pitting
       float crust = vnoise(p * 70. + 3.);                                          // grainy rust scale
       float grain = fbm(p * 18.);                                                   // hammer marks, tarnish, scratches
       // bump: two offset samples of a coarser noise, added to the emblem's bevel (top) or the rim's normal
@@ -110,8 +108,8 @@ async function createForge(canvas, base, emblems) {
       float bump = .45 + .9 * rust * (.6 + crust) + .5 * pit;
       if (top > .5) N = normalize(vec3(-hx * 14. - bx * bump - pit * (grain - .5) * 1.5, 1., -hz * 14. - bz * bump));
       else N = normalize(N + vec3(bx, (grain - .5) * .8, bz) * bump * .9);
-      alb = mix(vec3(.2, .12, .04), mix(vec3(1., .74, .34), vec3(.72, .5, .22), uWear), raised + (1. - top) * .45);   // dark sunk field, polished raised emblem (old brass on a list emblem)
-      alb *= mix(.5, 1.12, grain) * (1. - .6 * pit) * mix(1., .55, smoothstep(.45, .7, fbm(p * 5. + 31.)) * (1. - wr));   // tarnish
+      alb = mix(vec3(.2, .12, .04), vec3(1., .74, .34), raised + (1. - top) * .45);   // dark sunk field, polished raised emblem
+      alb *= mix(.5, 1.12, grain) * (1. - .6 * pit) * mix(1., .55, smoothstep(.45, .7, fbm(p * 5. + 31.)) * (1. - raised));   // tarnish
       vec3 rustCol = mix(vec3(.035, .014, .006), vec3(.15, .055, .018), fbm(p * 11. + 9.)) * mix(.55, 1.35, crust);
       alb = mix(alb, rustCol, rust);
       rough = mix(.7, .16, raised) + .18 * (grain - .5) * (1. - raised) + .1 * grain * raised;
@@ -143,8 +141,16 @@ async function createForge(canvas, base, emblems) {
     c = c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14);
     float a = uAlpha * ga;
     vec3 col = pow(clamp(c, 0., 1.), vec3(1. / 2.2)) * mix(1., uDim, uGhost);
-    // uFade: a list's emblem cools from rusted brass to a faint white emblem, like the plain SVG
-    if (uKind > 1.5) { col = mix(col, vec3(.93, .91, .87) * mix(.8, 1., texture(uEmb, vT).g), uFade); a *= mix(1., .22, uFade); }
+    // uCool: a list's emblem is hot metal at the impact and cools straight to a faint white emblem, like the
+    // plain SVG (uFade 0 -> 1); no brass on the way
+    if (uKind > 1.5 && uCool > .5) {
+      float hh = texture(uEmb, vT).g;
+      float k = 1. - uFade;                         // cooling: orange, then deep red (green and blue die first)
+      vec3 e = mix(vec3(.5, .04, 0.), vec3(1.3, .24, .02), hh) * vec3(k, k * k, k * k * k);
+      vec3 hotc = pow(clamp(e * (2.51 * e + .03) / (e * (2.43 * e + .59) + .14), 0., 1.), vec3(1. / 2.2)) * (.7 + .3 * pow(max(N.y, 0.), 3.));   // relief on the bevels
+      float w = smoothstep(.25, 1., uFade);           // the white emblem comes in under the cooling glow
+      col = hotc * (1. - w) + vec3(.93, .91, .87) * mix(.8, 1., hh) * w; a *= mix(1., .22, w);
+    }
     if (a < .004) discard;                            // clear parts must not hide the hammer in the depth buffer
     o = vec4(col * a, a);   // premultiplied
   }`;
@@ -180,7 +186,7 @@ async function createForge(canvas, base, emblems) {
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
   gl.bindVertexArray(null);
   let sparks = [];
-  const U = {}; for (const n of ['uM', 'uVP', 'uC', 'uH', 'uCol', 'uNor', 'uMR', 'uEmb', 'uEye', 'uHeatP', 'uHeat', 'uKind', 'uHot', 'uLit', 'uFront', 'uAlpha', 'uGhost', 'uDim', 'uWear', 'uFade']) U[n] = gl.getUniformLocation(prog, n);
+  const U = {}; for (const n of ['uM', 'uVP', 'uC', 'uH', 'uCol', 'uNor', 'uMR', 'uEmb', 'uEye', 'uHeatP', 'uHeat', 'uKind', 'uHot', 'uLit', 'uFront', 'uAlpha', 'uGhost', 'uDim', 'uCool', 'uFade']) U[n] = gl.getUniformLocation(prog, n);
 
   // ---------- loading ----------
   const texParams = () => {
@@ -260,7 +266,7 @@ async function createForge(canvas, base, emblems) {
 
   // ---------- scene ----------
   // The emblem stands at the centre of the screen facing the viewer, shown without its disc (uGhost): the site's
-  // as the dark seal of The Forge section, a list's as rusted brass that cools to a faint white emblem (uFade).
+  // as the dark seal of The Forge section, a list's as hot metal that cools to a faint white emblem (uFade).
   // A strike: the hammer comes in, hits the emblem's face once and leaves; at the impact the emblem changes.
   const COIN_R = .13, COIN_H = .03;
   const TILT = Math.acos(.62 / Math.hypot(-.28, .62, 1));
@@ -322,7 +328,7 @@ async function createForge(canvas, base, emblems) {
     for (const [m, mat] of parts) {
       const isCoin = m === coin;
       gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uGhost, isCoin ? 1 : 0); gl.uniform1f(U.uDim, restCoin);
-      gl.uniform1f(U.uWear, isCoin && !seal ? 1 : 0); gl.uniform1f(U.uFade, isCoin && !seal ? fade : 0);
+      gl.uniform1f(U.uCool, isCoin && !seal ? 1 : 0); gl.uniform1f(U.uFade, isCoin && !seal ? fade : 0);
       gl.uniformMatrix4fv(U.uM, false, mat); gl.uniform3fv(U.uC, m.c); gl.uniform3fv(U.uH, m.h); gl.uniform1f(U.uKind, m.kind);
       [[m.col, 'uCol'], [m.nor, 'uNor'], [m.mr, 'uMR'], [embTex[cur], 'uEmb']].forEach(([t, n], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || null); gl.uniform1i(U[n], i); });
       gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.I, m.it, 0);
@@ -378,10 +384,10 @@ async function createForge(canvas, base, emblems) {
 
   // ---------- one strike ----------
   // 0-.30  the hammer comes in, raised;  .30-.40 one swing down; IMPACT: the new emblem, heat, the page swaps
-  // (onImpact); .44-.85 the hammer goes back up and out. A list's emblem then cools: hot, rusted brass, faint white.
+  // (onImpact); .44-.85 the hammer goes back up and out. A list's emblem then cools from hot metal to a faint white.
   const ease = { in: (t) => t * t * t, out: (t) => 1 - (1 - t) ** 3, io: (t) => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2 };
   const seg = (t, a, b, e = 'io') => ease[e](Math.min(1, Math.max(0, (t - a) / (b - a))));
-  const IMPACT = .4, DUR = 1500, FADE_AT = 1.1, FADE_FOR = 1.8;   // the fade, in seconds after the impact
+  const IMPACT = .4, DUR = 1500, FADE_AT = .15, FADE_FOR = 1.8;  // the fade, in seconds after the impact
   let anim = 0;
   // to: the next section's emblem box ({ x, y, size }) when it stands elsewhere (The Forge's seal is centred,
   // the lists' emblems on the right on desktop): the emblem glides there while the hammer comes in
@@ -401,7 +407,7 @@ async function createForge(canvas, base, emblems) {
       if (!hitDone && t >= IMPACT) { hitDone = true; cur = next; fade = 0; burst(); onImpact && onImpact(); }
       const since = (now - t0) / 1000 - dur * IMPACT / 1000;
       if (since > 0) {
-        heat = Math.max(0, 1 - since / 1.6) ** 2; hot = Math.max(0, 1 - since / 1.2) ** 1.5;   // red-hot, then the rusted brass shows
+        heat = Math.max(0, 1 - since / 1.6) ** 2; hot = Math.max(0, 1 - since / 1.2) ** 1.5;
         fade = ease.io(Math.min(1, Math.max(0, (since - FADE_AT) / FADE_FOR)));
       }
       draw();
