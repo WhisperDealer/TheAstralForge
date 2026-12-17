@@ -1537,9 +1537,10 @@ html[data-lang="en"] .sk-alt { display: none; }
 .forge__pin.is-seal .forge__kicker, .forge__pin.is-seal .forge__stats, .forge__pin.is-seal .actions { justify-content: center; }
 .forge__pin.is-seal .forge__title { font-size: clamp(48px, 6.4vw, 104px); }
 .forge__pin.is-seal .forge__mark { opacity: .2; }   /* hidden by .is-3d's visibility */
-/* desktop: a list's emblem stands on the right, the copy on the left (phones keep it centred above the copy) */
+/* desktop: a list's emblem is struck in the centre, a little smaller than the seal, and fades out after the hit
+   (phones keep it centred above the copy) */
 @media (min-width: 861px) and (min-aspect-ratio: 1001/1000) {
-  .forge__pin:not(.is-seal) .forge__mark { left: 73%; top: 50%; width: min(62svh, 38vw); }
+  .forge__pin:not(.is-seal) .forge__mark { width: min(62svh, 38vw); }
 }
 /* dimming: the usual one darkens the left half for the copy; the seal's darkens the middle */
 .forge__bgs::before { content: ""; position: absolute; inset: 0; z-index: 2; opacity: 0; transition: opacity .7s;

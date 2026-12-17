@@ -141,15 +141,13 @@ async function createForge(canvas, base, emblems) {
     c = c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14);
     float a = uAlpha * ga;
     vec3 col = pow(clamp(c, 0., 1.), vec3(1. / 2.2)) * mix(1., uDim, uGhost);
-    // uCool: a list's emblem is hot metal at the impact and cools straight to a faint white emblem, like the
-    // plain SVG (uFade 0 -> 1); no brass on the way
+    // uCool: a list's emblem is hot metal at the impact, cools and fades out completely (uFade 0 -> 1)
     if (uKind > 1.5 && uCool > .5) {
       float hh = texture(uEmb, vT).g;
       float k = 1. - uFade;                         // cooling: orange, then deep red (green and blue die first)
       vec3 e = mix(vec3(.5, .04, 0.), vec3(1.3, .24, .02), hh) * vec3(k, k * k, k * k * k);
-      vec3 hotc = pow(clamp(e * (2.51 * e + .03) / (e * (2.43 * e + .59) + .14), 0., 1.), vec3(1. / 2.2)) * (.7 + .3 * pow(max(N.y, 0.), 3.));   // relief on the bevels
-      float w = smoothstep(.25, 1., uFade);           // the white emblem comes in under the cooling glow
-      col = hotc * (1. - w) + vec3(.93, .91, .87) * mix(.8, 1., hh) * w; a *= mix(1., .22, w);
+      col = pow(clamp(e * (2.51 * e + .03) / (e * (2.43 * e + .59) + .14), 0., 1.), vec3(1. / 2.2)) * (.7 + .3 * pow(max(N.y, 0.), 3.));   // relief on the bevels
+      a *= 1. - smoothstep(.2, 1., uFade);            // gone once cooled
     }
     if (a < .004) discard;                            // clear parts must not hide the hammer in the depth buffer
     o = vec4(col * a, a);   // premultiplied
@@ -266,7 +264,7 @@ async function createForge(canvas, base, emblems) {
 
   // ---------- scene ----------
   // The emblem stands at the centre of the screen facing the viewer, shown without its disc (uGhost): the site's
-  // as the dark seal of The Forge section, a list's as hot metal that cools to a faint white emblem (uFade).
+  // as the dark seal of The Forge section, a list's as hot metal that cools and fades out (uFade).
   // A strike: the hammer comes in, hits the emblem's face once and leaves; at the impact the emblem changes.
   const COIN_R = .13, COIN_H = .03;
   const TILT = Math.acos(.62 / Math.hypot(-.28, .62, 1));
@@ -605,7 +603,7 @@ if (root) {
 
   // without the 3D scene (no WebGL, or before it has loaded) the list's emblem stands in for it
   const mark = root.querySelector('.forge__mark');
-  // where section i's emblem stands (the CSS decides: centred for The Forge, on the right for the lists on
+  // where section i's emblem stands (the CSS decides: centred for every section, the lists' a little smaller on
   // desktop), as a box in the pin: one forced layout per strike
   function markBox(i) {
     if (!mark) return null;
